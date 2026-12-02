@@ -1,0 +1,62 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Web part
+        working-directory: native
+        run: |
+          npm ci --no-audit --no-fund
+          python3 prepare_www.py ..
+          npx cap sync android
+      - name: Signing key from secret
+        env:
+          KS: ${{ secrets.KHATT_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/khatt.p12"
+            echo "KHATT_KEYSTORE_FILE=$RUNNER_TEMP/khatt.p12" >> "$GITHUB_ENV"
+            echo "KHATT_KEYSTORE_PASS=khatt-keystore" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret KHATT_KEYSTORE fehlt: Testbuild mit Wegwerf-Schlüssel."
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        working-directory: native/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.run_number }}
+        run: |
+          cp native/android/app/build/outputs/apk/release/app-release.apk khatt.apk
+          ls -l khatt.apk
+          if [ "$SIGNED" = "1" ]; then
+            gh release create "apk-$N" khatt.apk --title "Khaṭṭ für Android ($N)" --notes "Auf dem Handy öffnen und installieren bzw. aktualisieren. Gebaut aus ${GITHUB_SHA::7}." --latest --target "$GITHUB_SHA"
+            for t in $(gh release list --limit 100 --json tagName -q '.[].tagName' | grep '^apk-[0-9]' | grep -vx "apk-$N"); do gh release delete "$t" --cleanup-tag -y || true; done
+          else
+            gh release delete apk-ci-test --cleanup-tag -y || true
+            gh release create apk-ci-test khatt.apk --prerelease --title "CI-Test $N (nicht installieren)" --notes "Testbuild ohne festen Schlüssel." --target "$GITHUB_SHA"
+          fi

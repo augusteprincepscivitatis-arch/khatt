@@ -570,11 +570,16 @@ function applyCustom(){ for(const L of LETTERS) for(const k of L.formKeys) if(L.
 let cloud=null, saveTimer=null, writing=false, dirty=false;
 function migrateDialect(){ if(state.dialect==='lev') return false; state.words={}; state.srs={}; state.srsDay=null; state.dialect='lev'; state.updatedAt=Date.now(); try{localStorage.setItem(LS_KEY,JSON.stringify(state));}catch(e){} if(cloud) pushCloud(); return true; }
 const IS_PWA=/*PWA*/true, PWA_URL='https://augusteprincepscivitatis-arch.github.io/khatt/';
+// Android app (Capacitor): native notifications, speech and sharing
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()&&Capacitor.registerPlugin);
+const NP=n=>NATIVE?Capacitor.registerPlugin(n):null;
+const LN=NP('LocalNotifications'), TTS=NP('TextToSpeech'), CAPP=NP('App'), SHARE=NP('Share'), FSYS=NP('Filesystem');
+const APK_URL='https://github.com/augusteprincepscivitatis-arch/khatt/releases/latest/download/khatt.apk';
 // one-time transfer link: …#import=<base64url JSON of the progress>
 function b64uEnc(s){ return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function b64uDec(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; return decodeURIComponent(escape(atob(s))); }
-function portable(){ const {letters,custom,smooth,lang,srsNew,words,srs,srsDay,best,tests,dialect}=state; return {v:1,letters,custom,smooth,lang,srsNew,words,srs,srsDay,best,tests,dialect,updatedAt:state.updatedAt}; }
-function importProgress(o){ if(!o||o.v!==1||typeof o.letters!=='object') throw new Error('bad'); state=Object.assign(freshState(),JSON.parse(JSON.stringify(o))); migrateDialect(); state.updatedAt=Date.now(); try{localStorage.setItem(LS_KEY,JSON.stringify(state));}catch(e){} applyCustom(); if(cloud) pushCloud(); }
+function portable(){ const o=JSON.parse(JSON.stringify(state)); delete o.remind; delete o.remindN; o.v=1; return o; }
+function importProgress(o){ if(!o||o.v!==1||typeof o.letters!=='object') throw new Error('bad'); const keepR=state&&state.remind, keepN=state&&state.remindN; state=Object.assign(freshState(),JSON.parse(JSON.stringify(o))); delete state.remind; delete state.remindN; if(keepR) state.remind=keepR; if(keepN) state.remindN=keepN; migrateDialect(); state.updatedAt=Date.now(); try{localStorage.setItem(LS_KEY,JSON.stringify(state));}catch(e){} applyCustom(); if(cloud) pushCloud(); }
 let importedNote=null;
 try{ if(location.hash.startsWith('#import=')){ importProgress(JSON.parse(b64uDec(location.hash.slice(8)))); importedNote='Your progress was imported.'; history.replaceState(null,'',location.pathname+location.search); } }catch(e){ importedNote='That import link didn’t work.'; }
 applyCustom(); migrateDialect();
@@ -634,13 +639,18 @@ const LEV_LANGS=/^(ar[-_](LB|SY|JO|PS)|apc|ajp)/i;
 function loadVoices(){ try{ voices=speechSynthesis.getVoices().filter(v=>/^(ar|apc|ajp)/i.test(v.lang)).sort((a,b)=>(LEV_LANGS.test(b.lang)?1:0)-(LEV_LANGS.test(a.lang)?1:0)); }catch(e){} }
 const hasLevVoice=()=>voices.some(v=>LEV_LANGS.test(v.lang));
 try{ loadVoices(); speechSynthesis.addEventListener('voiceschanged',loadVoices); }catch(e){}
+function speakNative(t){ TTS.speak({text:t,lang:'ar',rate:0.8,pitch:1,volume:1,category:'playback',queueStrategy:0}).catch(e=>{
+    if(!/support/i.test(String(e&&e.message||e))){ toast(L2('Audio ging gerade nicht.','Audio failed just now.')); return; }
+    toast(L2('Keine arabische Stimme auf dem Handy. Installier sie in den Android-Einstellungen unter Sprachausgabe.','No Arabic voice on this phone. Install one in Android settings under text-to-speech.'));
+    TTS.openInstall&&TTS.openInstall().catch(()=>{}); }); }
 function speak(text,alt){
+  if(NATIVE){ speakNative(alt||text); return; }
   try{ if(!('speechSynthesis' in window)) throw 0; loadVoices();
     const all=speechSynthesis.getVoices(); if(all.length && !voices.length){ toast('No Arabic voice is installed on this device.'); return; }
     speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(alt&&!hasLevVoice()?alt:text); u.lang=(voices[0]&&voices[0].lang)||'ar-SA'; if(voices[0]) u.voice=voices[0]; u.rate=0.8; speechSynthesis.speak(u);
   }catch(e){ toast('Audio isn’t available here.'); }
 }
-function speakBtn(text,alt){ if(!('speechSynthesis' in window)) return null; const b=h('button',{class:'speak','aria-label':'Listen',onclick:e=>{e.stopPropagation();speak(text,alt);}}); b.innerHTML=SPEAK_SVG; return b; }
+function speakBtn(text,alt){ if(!NATIVE&&!('speechSynthesis' in window)) return null; const b=h('button',{class:'speak','aria-label':'Listen',onclick:e=>{e.stopPropagation();speak(text,alt);}}); b.innerHTML=SPEAK_SVG; return b; }
 function formsOf(L){ return L.formKeys.map(k=>[FORM_LABEL[k],formGlyph(L,k),k]); }
 function formsRow(L,onPick,sel){
   const f=formsOf(L);
@@ -875,7 +885,7 @@ function startSession({title,steps,onFinish,showCount=true}){
     S.steps[S.i](body,{next:(r)=>{ S.results.push(r); S.i++; show(); }, index:S.i, total}); };
   S.show=show; show(); return S;
 }
-function endSession(){ session=null; document.body.classList.remove('in-session'); try{speechSynthesis.cancel();}catch(e){} renderTab(); window.scrollTo(0,0); }
+function endSession(){ session=null; document.body.classList.remove('in-session'); try{speechSynthesis.cancel();}catch(e){} if(NATIVE) TTS.stop().catch(()=>{}); renderTab(); window.scrollTo(0,0); }
 
 
 /* ---------- sound notes (German / English) ---------- */
@@ -1212,14 +1222,18 @@ function startEditorPicker(){
     h('div',{class:'prompt'},h('div',{class:'label'},'Stroke editor'),h('h2',null,'Pick a letter'),h('p',{class:'muted small'},n?`${n} form${n>1?'s':''} edited so far.`:'Nothing edited yet.')),
     h('div',{class:'grid'},LETTERS.map(L=>{ const ed=L.formKeys.some(k=>L.V[k].edited); return h('button',{class:'tile'+(ed?' learned':''),onclick:()=>startEditor(L,'iso')},h('span',{class:'ar'},L.ch),h('span',{class:'nm'},L.name+(ed?' ✎':''))); })));
 }
+function restoreBackup(){ const inp=h('input',{type:'file',accept:'application/json,.json,text/plain,*/*',style:'display:none'}); inp.onchange=async()=>{ try{ importProgress(JSON.parse(await inp.files[0].text())); state.welcomeDone=1; save(); toast(L2('Backup eingelesen.','Backup restored.')); renderTab(); reminderSoon(); }catch(e){ toast(L2('Das ist kein Khaṭṭ-Backup.','That file isn’t a Khaṭṭ backup.')); } }; document.body.append(inp); inp.click(); setTimeout(()=>inp.remove(),60000); }
 function backupCard(){
   const box=h('div');
-  const dl=()=>{ const blob=new Blob([JSON.stringify(portable())],{type:'application/json'}); const a=h('a',{href:URL.createObjectURL(blob),download:'khatt-backup-'+new Date().toISOString().slice(0,10)+'.json'}); document.body.append(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1000); };
-  const up=()=>{ const inp=h('input',{type:'file',accept:'application/json,.json',style:'display:none'}); inp.onchange=async()=>{ try{ importProgress(JSON.parse(await inp.files[0].text())); toast('Backup restored.'); renderTab(); }catch(e){ toast('That file isn’t a Khaṭṭ backup.'); } }; document.body.append(inp); inp.click(); setTimeout(()=>inp.remove(),60000); };
+  const fname='khatt-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  const dlNative=async()=>{ try{ const r=await FSYS.writeFile({path:fname,data:JSON.stringify(portable()),directory:'CACHE',encoding:'utf8'});
+      await SHARE.share({title:'Khaṭṭ Backup',files:[r.uri],dialogTitle:L2('Backup speichern','Save backup')}); }catch(e){ if(!/cancel/i.test(String(e&&e.message))) toast(L2('Speichern ging nicht.','Saving failed.')); } };
+  const dl=()=>{ if(NATIVE) return dlNative(); const blob=new Blob([JSON.stringify(portable())],{type:'application/json'}); const a=h('a',{href:URL.createObjectURL(blob),download:'khatt-backup-'+new Date().toISOString().slice(0,10)+'.json'}); document.body.append(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1000); };
+  const up=restoreBackup;
   const link=()=>{ const url=PWA_URL+'#import='+b64uEnc(JSON.stringify(portable())); const ta=h('textarea',{rows:'3',readonly:true,style:'width:100%;font-family:ui-monospace,monospace;font-size:12px;margin-top:8px'}); ta.value=url;
     box.replaceChildren(h('p',{class:'small muted'},'Open this link on your phone once: the phone app takes over your progress.'),ta,h('div',{class:'tools'},h('a',{class:'btn primary',href:url,target:'_blank',rel:'noopener'},'Open in phone app'),h('button',{class:'btn',onclick:async()=>{ try{ await navigator.clipboard.writeText(url); toast('Link copied.'); }catch(e){ ta.select(); toast('Select the link and copy it.'); } }},'Copy link'))); };
   return h('div',{class:'card'},h('h2',null,'Backup'),
-    h('p',{class:'muted'},IS_PWA?'Your progress lives on this phone. Save a backup file now and then, so you can restore it after a reset or on a new phone.':'Save your progress as a file, restore it, or move it to the phone app.'),
+    h('p',{class:'muted'},NATIVE?L2('Dein Fortschritt liegt in dieser App. „Save backup“ öffnet das Teilen-Menü: Speicher die Datei z. B. in Dateien oder Drive. „Restore backup“ liest so eine Datei wieder ein, auch eine aus der Firefox-Version.','Your progress lives in this app. “Save backup” opens the share sheet: save the file to Files or Drive, for example. “Restore backup” reads such a file back, also one from the Firefox version.'):IS_PWA?'Your progress lives on this phone. Save a backup file now and then, so you can restore it after a reset or on a new phone.':'Save your progress as a file, restore it, or move it to the phone app.'),
     h('div',{class:'row',style:'flex-wrap:wrap'},h('button',{class:'btn primary',onclick:dl},'Save backup'),h('button',{class:'btn',onclick:up},'Restore backup'),IS_PWA?null:h('button',{class:'btn',onclick:link},'Move to phone app')), box);
 }
 function editorCard(){
@@ -1752,7 +1766,29 @@ async function ntfyPost(topic,body,params){ const u=new URL(NTFY+'/'+encodeURICo
 async function ntfyDelete(topic,seq){ try{ await fetch(NTFY+'/'+encodeURIComponent(topic)+'/'+encodeURIComponent(seq),{method:'DELETE'}); }catch(e){} }
 let remindTimer=null, remindBusy=false;
 function reminderSoon(){ clearTimeout(remindTimer); remindTimer=setTimeout(reminderSync,1500); }
-async function reminderSync(){ const C=remindCfg(); if(!C.on||!C.topic||remindBusy||!navigator.onLine) return; remindBusy=true;
+/* in the Android app: the phone itself schedules the next 14 days */
+const NDAYS=14;
+function remindNCfg(){ return Object.assign({on:0,time:'12:30',planned:[]},state.remindN||{}); }
+const dayId=t=>t.getFullYear()*10000+(t.getMonth()+1)*100+t.getDate();
+const fmtDay=id=>String(id).slice(6)+'.'+String(id).slice(4,6)+'.';
+function nativeStatus(ids){ return ids&&ids.length?L2('Geplant für: ','Scheduled for: ')+ids.slice(0,7).map(fmtDay).join(', ')+(ids.length>7?' …':''):L2('Gerade ist nichts geplant: Es ist nichts fällig.','Nothing scheduled right now: nothing is due.'); }
+let chanReady=false;
+async function nativeChannel(){ if(chanReady) return; try{ await LN.createChannel({id:'khatt',name:L2('Übungs-Erinnerung','Practice reminder'),description:L2('Wie viele Wörter und Formen fällig sind','How many words and forms are due'),importance:4,visibility:1,vibration:true}); }catch(e){} chanReady=true; }
+async function nativeRemindSync(){ if(remindBusy) return; remindBusy=true;
+  try{ const C=remindNCfg();
+    const pend=await LN.getPending(); const old=((pend&&pend.notifications)||[]).filter(n=>n.id>20000000).map(n=>({id:n.id}));
+    if(old.length) await LN.cancel({notifications:old});
+    const list=[];
+    if(C.on){ await nativeChannel(); const [hh,mm]=C.time.split(':').map(Number), now=Date.now();
+      for(let d=0; d<NDAYS; d++){ const t=new Date(); t.setHours(hh,mm,0,0); t.setDate(t.getDate()+d); const ts=t.getTime(); if(ts<now+30000) continue;
+        const body=remindText(remindCounts(d,ts)); if(!body) continue;
+        list.push({id:dayId(t),title:L2('Khaṭṭ · Zeit zum Üben','Khaṭṭ · time to practise'),body,largeBody:body,schedule:{at:t,allowWhileIdle:true},channelId:'khatt',smallIcon:'ic_stat_khatt',iconColor:'#1D5C70',autoCancel:true}); }
+      if(list.length) await LN.schedule({notifications:list}); }
+    state.remindN=Object.assign(C,{planned:list.map(n=>n.id)}); save();
+    const el=document.getElementById('remstatus'); if(el) el.textContent=C.on?nativeStatus(list.map(n=>n.id)):'';
+  }catch(e){ console.warn('native reminder sync',e); } finally{ remindBusy=false; } }
+async function reminderSync(){ if(NATIVE) return nativeRemindSync();
+  const C=remindCfg(); if(!C.on||!C.topic||remindBusy||!navigator.onLine) return; remindBusy=true;
   try{ const now=Date.now(); const [hh,mm]=C.time.split(':').map(Number); const sent=Object.assign({},C.sent||{}); const keep={};
     for(let d=0; d<3; d++){ const t=new Date(); t.setHours(hh,mm,0,0); t.setDate(t.getDate()+d); const ts=t.getTime();
       if(ts<now+60000||ts>now+3*DAY-60000) continue;
@@ -1767,7 +1803,28 @@ async function reminderSync(){ const C=remindCfg(); if(!C.on||!C.topic||remindBu
     const el=document.getElementById('remstatus'); if(el){ const ks=Object.keys(sent).filter(k=>sent[k]); el.textContent=ks.length?L2('Geplant: ','Scheduled: ')+ks.map(k=>k.slice(6,10)+'-'+k.slice(10,12)+'-'+k.slice(12)).join(', '):L2('Gerade ist nichts geplant.','Nothing scheduled right now.'); }
   }catch(e){ console.warn('reminder sync',e); } finally{ remindBusy=false; } }
 async function reminderOff(){ const C=remindCfg(); for(const seq of Object.keys(C.sent||{})) await ntfyDelete(C.topic,seq); state.remind=Object.assign(C,{on:0,sent:{}}); save(); }
-function reminderCard(){ const C=remindCfg();
+function nativeReminderCard(){ const C=remindNCfg();
+  const card=h('div',{class:'card'},h('h2',null,L2('Erinnerung','Reminder')));
+  const enable=async()=>{ try{ const p=await LN.requestPermissions(); if(p&&p.display!=='granted'){ toast(L2('Ohne Erlaubnis für Benachrichtigungen geht es nicht. Du kannst sie in den Android-Einstellungen der App erlauben.','Without notification permission this cannot work. You can allow it in the app’s Android settings.')); return; } }catch(e){}
+    state.remindN=Object.assign(remindNCfg(),{on:1}); save(); renderWords(); reminderSync(); };
+  if(!C.on){ card.append(h('p',{class:'muted'},L2('Khaṭṭ erinnert dich jeden Tag zur gewählten Uhrzeit daran, wie viele Wörter und Formen fällig sind. Wenn du schon alles erledigt hast, bleibt die Nachricht aus. Das Handy plant die nächsten 14 Tage selbst, auch ohne Internet.','Every day at the time you choose, Khaṭṭ tells you how many words and forms are due. If you have already done everything, it stays quiet. The phone plans the next 14 days itself, also offline.')),
+      h('button',{class:'btn primary',onclick:enable},L2('Einschalten','Turn on'))); return card; }
+  const timeIn=h('input',{type:'time',value:C.time,class:'timein',onchange:e=>{ const v=e.target.value; if(!/^\d\d:\d\d$/.test(v)) return; state.remindN=Object.assign(remindNCfg(),{time:v}); save(); reminderSync(); toast(L2('Uhrzeit gespeichert.','Time saved.')); }});
+  const test=async()=>{ try{ await nativeChannel(); await LN.schedule({notifications:[{id:7,title:'Khaṭṭ',body:L2('Test: Die Erinnerung funktioniert.','Test: reminders work.'),schedule:{at:new Date(Date.now()+4000),allowWhileIdle:true},channelId:'khatt',smallIcon:'ic_stat_khatt',iconColor:'#1D5C70'}]}); toast(L2('Kommt in ein paar Sekunden.','Arrives in a few seconds.')); }catch(e){ toast(L2('Das ging nicht: ','That failed: ')+(e&&e.message||e)); } };
+  card.append(h('p',{class:'muted'},L2('Jeden Tag zur gewählten Uhrzeit, mit der Zahl der fälligen Wörter und Formen. Ist nichts fällig, kommt nichts.','Every day at the chosen time, with the number of due words and forms. If nothing is due, nothing comes.')),
+    h('div',{class:'row',style:'align-items:center'},h('span',{class:'label',style:'margin:0'},L2('Uhrzeit','Time')),timeIn),
+    h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'btn primary',onclick:test},L2('Test senden','Send test')),
+      h('button',{class:'btn',onclick:()=>{ state.remindN=Object.assign(remindNCfg(),{on:0}); save(); reminderSync(); renderWords(); }},L2('Ausschalten','Turn off'))),
+    h('p',{class:'small muted',id:'remstatus'},nativeStatus(C.planned)));
+  return card; }
+function apkCard(){ return h('div',{class:'card'},h('h2',null,L2('Android-App','Android app')),
+    h('p',{class:'muted'},L2('Khaṭṭ gibt es auch als eigene Android-App. Sie plant die Erinnerungen selbst und braucht dafür kein ntfy. Die Aussprache kommt dort aus der Sprachausgabe von Android.','Khaṭṭ also exists as its own Android app. It schedules reminders itself without ntfy. Pronunciation comes from Android’s text-to-speech.')),
+    h('ol',{class:'steps'},
+      h('li',null,L2('Hier im Tab Practice ganz unten bei Backup auf „Save backup“ tippen.','Here, at the bottom of the Practice tab under Backup, tap “Save backup”.')),
+      h('li',null,L2('APK laden und öffnen. Android fragt einmal, ob Firefox Apps installieren darf: erlauben.','Download and open the APK. Android asks once whether Firefox may install apps: allow it.')),
+      h('li',null,L2('In der neuen App erscheint oben „Fortschritt übernehmen“: Datei wählen, fertig.','The new app shows “Bring your progress” at the top: pick the file, done.'))),
+    h('a',{class:'btn primary',href:APK_URL,target:'_blank',rel:'noopener'},L2('APK laden','Download APK'))); }
+function reminderCard(){ if(NATIVE) return nativeReminderCard(); const C=remindCfg();
   const card=h('div',{class:'card'},h('h2',null,L2('Erinnerung','Reminder')));
   if(!C.on){ card.append(h('p',{class:'muted'},L2('Khaṭṭ schickt dir eine Push-Nachricht, wie viele Wörter und Formen fällig sind. Wenn du schon alles erledigt hast, bleibt sie aus. Dafür brauchst du die kostenlose App ntfy.','Khaṭṭ sends you a push saying how many words and forms are due. If you have already done everything, it stays quiet. You need the free ntfy app for this.')),
       h('button',{class:'btn primary',onclick:()=>{ state.remind=Object.assign(C,{on:1,topic:C.topic||newTopic()}); save(); renderWords(); reminderSoon(); }},L2('Einschalten','Turn on'))); return card; }
@@ -1948,7 +2005,22 @@ function setTab(t){ tab=t; document.querySelectorAll('#tabs button').forEach(b=>
 document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
 window.addEventListener('hashchange',()=>{ const t=location.hash.slice(1); if(['alphabet','practice','words'].includes(t)&&t!==tab&&!session) setTab(t); });
 function updateTopStat(){ const n=learnedLetters().filter(x=>!x.extra).length; document.getElementById('topstat').textContent=`${n}/28 letters · ${unlockedWords().length} words`; }
-function renderTab(){ updateTopStat(); if(session) return; if(tab==='practice') renderPractice(); else if(tab==='words') renderWords(); else renderAlphabet(); }
+function renderTab(){ updateTopStat(); if(session) return; if(tab==='practice') renderPractice(); else if(tab==='words') renderWords(); else renderAlphabet(); nativeBanners(); }
+let apkUpdate=null, apkChecked=0;
+function nativeBanners(){ if(!NATIVE) return; const cards=[];
+  if(apkUpdate) cards.push(h('div',{class:'card'},h('h2',null,L2('Neue Version der App','New version of the app')),
+    h('p',{class:'muted'},L2('Laden, öffnen, „Aktualisieren“ tippen. Dein Fortschritt bleibt.','Download, open, tap “Update”. Your progress stays.')),
+    h('div',{class:'row'},h('a',{class:'btn primary',href:apkUpdate.url,target:'_blank',rel:'noopener'},L2('Update laden','Download update')),h('button',{class:'btn',onclick:()=>{ apkUpdate=null; renderTab(); }},L2('Später','Later')))));
+  const empty=!Object.keys(state.letters||{}).length&&!Object.keys(state.srs||{}).length;
+  if(empty&&!state.welcomeDone) cards.push(h('div',{class:'card'},h('h2',null,L2('Fortschritt übernehmen','Bring your progress')),
+    h('p',{class:'muted'},L2('Du hast schon in der Firefox-Version gelernt? Dort im Tab Practice ganz unten bei Backup auf „Save backup“ tippen, dann hier die Datei wählen.','Already learned in the Firefox version? There, at the bottom of the Practice tab under Backup, tap “Save backup”, then pick the file here.')),
+    h('div',{class:'row'},h('button',{class:'btn primary',onclick:restoreBackup},L2('Backup-Datei wählen','Pick backup file')),h('button',{class:'btn',onclick:()=>{ state.welcomeDone=1; save(); renderTab(); }},L2('Neu anfangen','Start fresh')))));
+  if(cards.length) view.prepend(...cards); }
+async function checkApkUpdate(){ if(!NATIVE||Date.now()-apkChecked<6*3600e3) return; apkChecked=Date.now();
+  try{ const info=await CAPP.getInfo(); const mine=parseInt(info&&info.build,10)||0;
+    const r=await fetch('https://api.github.com/repos/augusteprincepscivitatis-arch/khatt/releases/latest',{headers:{Accept:'application/vnd.github+json'}}); if(!r.ok) return;
+    const j=await r.json(); const n=parseInt(String(j.tag_name||'').replace(/^apk-/,''),10)||0;
+    if(n>mine){ apkUpdate={n,url:APK_URL}; renderTab(); } }catch(e){} }
 
 function letterTile(L,nx){ const learned=isLearned(L.id); const cls='tile'+(learned?' learned':'')+(L===nx?' next':'')+(!learned&&L!==nx?' locked':'');
   return h('button',{class:cls,onclick:()=>openLetter(L),'aria-label':L.name}, ar(L.ch), h('span',{class:'nm'},L.name), learned?h('span',{class:'st'},h('i',{style:`width:${Math.max(12,strength(L.id)/5*100)}%`})):null); }
@@ -2020,7 +2092,7 @@ function renderWords(){
     h('p',{class:'muted'},un.length?`${written} written so far. Every word uses only letters you know.`:`Learn alif and bāʾ and your first word appears.`),
     h('div',{class:'row',style:'margin-top:10px'},h('button',{class:'btn primary',disabled:!tr,onclick:()=>{ const pool=trainedWords(); const w=pool.find(x=>!(state.words[x.ar]&&state.words[x.ar].w))||weightedPick(pool,1,wordWeight)[0]; startWordLesson(w);}},'Write a word'),h('button',{class:'btn',disabled:tr<2,onclick:startWordDrill},'Word drill')), h('div',{class:'disabled-note'},!tr?'Writing starts once you have met words in the daily review.':tr<2?'The word drill needs two words you have met in the review.':`Writing and the word drill use the ${tr} word${tr!==1?'s':''} you have met.`)),formsCard()];
   parts.splice(1,0,sentencesCard());
-  parts.push(reminderCard()); reminderSoon();
+  parts.push(reminderCard()); if(!NATIVE) parts.push(apkCard()); reminderSoon();
   const nl=nextLetter(); if(nl){ const k=locked.filter(w=>w.reqs.every(id=>isLearned(id)||id===nl.id)).length; if(k) parts.push(h('p',{class:'small muted sans',style:'margin:4px 4px'},`Learn ${nl.name} ${nl.ch} to unlock ${k} more word${k>1?'s':''}.`)); }
   if(un.length) parts.push(h('div',{class:'sechead'},h('h3',null,'Your words')), h('div',{class:'card',style:'padding:4px 12px'},un.map(w=>wordRow(w,()=>wordTrained(w)?startWordLesson(w):startSession({steps:[stepSrs(w,null)],showCount:false,onFinish:(box)=>finishScreen(box,'New word added',`${w.en} is now in your daily review.`)})))));
   if(locked.length) parts.push(h('div',{class:'sechead'},h('h3',null,`Coming up (${locked.length})`)), h('div',{class:'card',style:'padding:4px 12px'},locked.slice(0,12).map(w=>wordRow(w))), locked.length>12?h('p',{class:'small muted center'},`+ ${locked.length-12} more`):null);
@@ -2034,9 +2106,11 @@ const startTab=location.hash.slice(1); setTab(['alphabet','practice','words'].in
 initCloud();
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') reminderSync(); });
 window.addEventListener('online',reminderSoon); reminderSoon();
-if(IS_PWA){ try{ if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js'); }catch(e){} try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(e){} }
+if(NATIVE){ try{ CAPP.addListener('backButton',()=>{ if(session){ endSession(); return; } if(tab!=='alphabet'){ setTab('alphabet'); return; } CAPP.exitApp(); });
+    CAPP.addListener('resume',()=>{ reminderSoon(); checkApkUpdate(); }); }catch(e){} setTimeout(checkApkUpdate,3000); }
+if(IS_PWA&&!NATIVE){ try{ if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js'); }catch(e){} try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(e){} }
 if(importedNote) setTimeout(()=>toast(importedNote),400);
-window.__khatt={formsBasics,reminderSync,remindCounts,remindText,newTopic,sbBatch,sbCtx,startSentences,startSrsExtra,startFormExtra,pronPanel,pronToggle,formsPanel,formPool,startFormLearn,fQueue,fChoices,FORMS,cardExtras,LETTERS,WORDS,matchStroke,evaluateLetter,evaluateLetterCore,evaluateWord,Pad,TH,state:()=>state,portable,importProgress,b64uEnc,b64uDec,srsNext,srsQueue,startSrsReview,dayStart,startEditor,crPts,rdpJS,snapStroke,applyCustom,COMPARE,soundComparisons,resample,parsePath,matchDots,dotGroupMatch,DOT_TOL,smoothStroke};
+window.__khatt={NATIVE,nativeRemindSync,remindNCfg,checkApkUpdate,portable,formsBasics,reminderSync,remindCounts,remindText,newTopic,sbBatch,sbCtx,startSentences,startSrsExtra,startFormExtra,pronPanel,pronToggle,formsPanel,formPool,startFormLearn,fQueue,fChoices,FORMS,cardExtras,LETTERS,WORDS,matchStroke,evaluateLetter,evaluateLetterCore,evaluateWord,Pad,TH,state:()=>state,portable,importProgress,b64uEnc,b64uDec,srsNext,srsQueue,startSrsReview,dayStart,startEditor,crPts,rdpJS,snapStroke,applyCustom,COMPARE,soundComparisons,resample,parsePath,matchDots,dotGroupMatch,DOT_TOL,smoothStroke};
 </script>
 </body>
 </html>
