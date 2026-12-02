@@ -28,15 +28,18 @@ jobs:
           npx cap sync android
       - name: Signing key from secret
         env:
-          KS: ${{ secrets.KHATT_KEYSTORE }}
+          KHATT_SEED: ${{ secrets.KHATT_SEED }}
         run: |
-          if [ -n "$KS" ]; then
-            echo "$KS" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/khatt.p12"
+          if [ -n "$KHATT_SEED" ]; then
+            pip install -q cryptography
+            export KHATT_KEYSTORE_PASS=$(openssl rand -hex 16)
+            python3 native/keygen.py "$RUNNER_TEMP/khatt.p12"
             echo "KHATT_KEYSTORE_FILE=$RUNNER_TEMP/khatt.p12" >> "$GITHUB_ENV"
-            echo "KHATT_KEYSTORE_PASS=khatt-keystore" >> "$GITHUB_ENV"
+            echo "::add-mask::$KHATT_KEYSTORE_PASS"
+            echo "KHATT_KEYSTORE_PASS=$KHATT_KEYSTORE_PASS" >> "$GITHUB_ENV"
             echo "SIGNED=1" >> "$GITHUB_ENV"
           else
-            echo "::warning::Secret KHATT_KEYSTORE fehlt: Testbuild mit Wegwerf-Schlüssel."
+            echo "::warning::Secret KHATT_SEED fehlt: Testbuild mit Wegwerf-Schlüssel."
             echo "SIGNED=0" >> "$GITHUB_ENV"
           fi
       - name: Build APK

@@ -16,7 +16,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Release key comes from the CI secret KHATT_KEYSTORE (never stored in the repo).
+    // Release key comes from the CI secret KHATT_SEED (derived from the CI secret KHATT_SEED by native/keygen.py, never stored in the repo).
     // A fixed key lets every new APK install as an update over the old one.
     def ksFile = System.getenv("KHATT_KEYSTORE_FILE")
     signingConfigs {
