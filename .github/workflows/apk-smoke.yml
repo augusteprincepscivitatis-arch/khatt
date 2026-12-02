@@ -21,6 +21,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           python3 prepare_www.py .. --smoke
+          python3 -c "import json;p='capacitor.config.json';c=json.load(open(p));c['loggingBehavior']='production';json.dump(c,open(p,'w'))"
           npx cap sync android
       - name: Build APK
         working-directory: native/android
@@ -50,4 +51,4 @@ jobs:
         run: |
           gh release delete smoke-test --cleanup-tag -y || true
           tar czf smoke.tgz smoke || true
-          gh release create smoke-test smoke.tgz smoke/*.png smoke/logcat.txt --prerelease --title "Smoke-Test ${{ github.run_number }}" --notes "Emulator-Test" --target "$GITHUB_SHA"
+          gh release create smoke-test smoke.tgz --prerelease --title "Smoke-Test ${{ github.run_number }}" --notes "Emulator-Test" --target "$GITHUB_SHA"
